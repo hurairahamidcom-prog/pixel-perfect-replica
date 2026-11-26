@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,4 +28,11 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
+
+## Application architecture
+
+- Keep the existing TanStack Start router and one leaf route per navigation destination; this preserves the template's SSR and type-safe navigation.
+- Keep task operations and browser storage in a shared client-hydrated provider, with pure scheduling/filtering helpers tested separately; this avoids divergent page data and hydration mismatches.
+- Use shared task forms, task rows and chart components across pages; this keeps editing and analytics consistent.

@@ -22,6 +22,7 @@ import {
   Layers,
   ArrowUpRight,
   CircleHelp,
+  LogIn,
   Menu,
 } from "lucide-react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
@@ -283,6 +284,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
                       <Link to="/settings">
                         <Settings2 />
                         Profile & preferences
+                      </Link>
+                    </Button>
+                  </Dropdown.Item>
+                  <Dropdown.Item asChild>
+                    <Button variant="ghost" asChild className="w-full justify-start">
+                      <Link to="/auth">
+                        <LogIn />
+                        Sign in
                       </Link>
                     </Button>
                   </Dropdown.Item>

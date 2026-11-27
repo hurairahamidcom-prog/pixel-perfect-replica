@@ -23,6 +23,7 @@ import {
   ArrowUpRight,
   CircleHelp,
   LogIn,
+  LogOut,
   Menu,
 } from "lucide-react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
@@ -30,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Toaster } from "@/components/ui/sonner";
 import { useTaskFlow } from "./store";
+import { useAuth } from "./auth-context";
 import { TaskDialog, EmptyState } from "./task-ui";
 import { FocusMode } from "./productivity";
 import { dateKey } from "./model";
@@ -44,6 +46,7 @@ const navItems = [
 ];
 export function AppLayout({ children }: { children: ReactNode }) {
   const app = useTaskFlow();
+  const { user, signOut } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [notifications, setNotifications] = useState(false);
@@ -276,7 +279,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 >
                   <div className="p-3">
                     <p className="text-sm font-medium">{app.preferences.name}</p>
-                    <p className="text-xs text-muted-foreground mt-1">{app.preferences.role}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {user ? user.email : app.preferences.role}
+                    </p>
                   </div>
                   <Dropdown.Separator className="border-t my-1" />
                   <Dropdown.Item asChild>
@@ -287,14 +292,27 @@ export function AppLayout({ children }: { children: ReactNode }) {
                       </Link>
                     </Button>
                   </Dropdown.Item>
-                  <Dropdown.Item asChild>
-                    <Button variant="ghost" asChild className="w-full justify-start">
-                      <Link to="/auth">
-                        <LogIn />
-                        Sign in
-                      </Link>
-                    </Button>
-                  </Dropdown.Item>
+                  {user ? (
+                    <Dropdown.Item asChild>
+                      <Button
+                        variant="ghost"
+                        className="w-full justify-start text-destructive hover:text-destructive"
+                        onClick={() => signOut().then(() => navigate({ to: "/auth" }))}
+                      >
+                        <LogOut />
+                        Sign out
+                      </Button>
+                    </Dropdown.Item>
+                  ) : (
+                    <Dropdown.Item asChild>
+                      <Button variant="ghost" asChild className="w-full justify-start">
+                        <Link to="/auth">
+                          <LogIn />
+                          Sign in
+                        </Link>
+                      </Button>
+                    </Dropdown.Item>
+                  )}
                   <Dropdown.Item asChild>
                     <Button
                       variant="ghost"
@@ -324,7 +342,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <footer className="page-footer">
             <span className="flex items-center gap-1.5">
               <span className="size-1.5 bg-primary rounded-full" />
-              All changes saved locally
+              {user ? `Signed in as ${user.email}` : "All changes saved locally"}
             </span>
             <span>A little progress, every day.</span>
           </footer>

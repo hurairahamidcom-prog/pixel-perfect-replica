@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { TaskFlowProvider } from "@/features/taskflow/store";
+import { AuthProvider } from "@/features/taskflow/auth-context";
 import { AppLayout } from "@/features/taskflow/layout";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -140,15 +141,17 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <TaskFlowProvider>
-        {isAccountPage ? (
-          <Outlet />
-        ) : (
-          <AppLayout>
+      <AuthProvider>
+        <TaskFlowProvider>
+          {isAccountPage ? (
             <Outlet />
-          </AppLayout>
-        )}
-      </TaskFlowProvider>
+          ) : (
+            <AppLayout>
+              <Outlet />
+            </AppLayout>
+          )}
+        </TaskFlowProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

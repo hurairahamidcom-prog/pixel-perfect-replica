@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
   Check,
@@ -8,28 +8,32 @@ import {
   EyeOff,
   LockKeyhole,
   Mail,
-  ShieldCheck,
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAuth } from "./auth-context";
 
 type AuthMode = "sign-in" | "sign-up";
 
 export function AuthPage({ mode }: { mode: AuthMode }) {
   const isSignUp = mode === "sign-up";
+  const { signIn, signUp } = useAuth();
+  const navigate = useNavigate();
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitted(false);
+    setError("");
+    setSuccessMessage("");
     if (isSignUp && !displayName.trim()) {
       setError("Enter your display name.");
       return;
@@ -46,8 +50,26 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
       setError("The passwords do not match.");
       return;
     }
-    setError("");
-    setSubmitted(true);
+    setLoading(true);
+    if (isSignUp) {
+      const { error: err } = await signUp(email, password, displayName);
+      setLoading(false);
+      if (err) {
+        setError(err);
+      } else {
+        setSuccessMessage(
+          "Account created! Check your email to confirm your address, then sign in."
+        );
+      }
+    } else {
+      const { error: err } = await signIn(email, password);
+      setLoading(false);
+      if (err) {
+        setError(err);
+      } else {
+        navigate({ to: "/" });
+      }
+    }
   }
 
   return (
@@ -130,14 +152,6 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             </p>
           </div>
 
-          <div className="auth-setup" role="status">
-            <ShieldCheck />
-            <p>
-              <strong>Supabase connection required</strong>
-              Connect your external Supabase project to enable {isSignUp ? "account creation" : "sign in"}.
-            </p>
-          </div>
-
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
             {isSignUp && (
               <div className="auth-field">
@@ -214,19 +228,16 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                 {error}
               </p>
             )}
-            {submitted && (
+            {successMessage && (
               <p className="auth-notice" role="status">
-                Your details passed validation, but nothing was sent. Connect Supabase first.
+                {successMessage}
               </p>
             )}
-            <Button type="submit" className="auth-submit">
-              {isSignUp ? "Create account" : "Sign in"}
-              <ArrowRight />
+            <Button type="submit" className="auth-submit" disabled={loading}>
+              {loading ? "Please wait…" : isSignUp ? "Create account" : "Sign in"}
+              {!loading && <ArrowRight />}
             </Button>
           </form>
-          <p className="auth-local-note">
-            Your current tasks remain saved in this browser and have not been uploaded.
-          </p>
         </div>
       </section>
     </main>

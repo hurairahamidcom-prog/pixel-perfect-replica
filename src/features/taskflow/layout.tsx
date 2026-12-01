@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard,
@@ -25,13 +25,16 @@ import {
   LogIn,
   LogOut,
   Menu,
+  UserPlus,
 } from "lucide-react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Toaster } from "@/components/ui/sonner";
 import { useTaskFlow } from "./store";
 import { useAuth } from "./auth-context";
+import { getUserDisplayName } from "@/lib/supabase";
 import { TaskDialog, EmptyState } from "./task-ui";
 import { FocusMode } from "./productivity";
 import { dateKey } from "./model";
@@ -46,22 +49,76 @@ const navItems = [
 ];
 export function AppLayout({ children }: { children: ReactNode }) {
   const app = useTaskFlow();
-  const { user, signOut } = useAuth();
+  const { user, loading: authLoading, signOut } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [help, setHelp] = useState(false);
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      navigate({ to: "/auth", replace: true });
+    }
+  }, [authLoading, user, navigate]);
+
   const title =
     [...navItems, { name: "Settings", to: "/settings" }].find((n) => n.to === path)?.name ||
     "TaskFlow";
-  const initials = app.preferences.name
+  const displayName = getUserDisplayName(user) || app.preferences.name;
+  const initials = displayName
     .split(" ")
+    .filter(Boolean)
     .map((n) => n[0])
     .slice(0, 2)
     .join("")
-    .toUpperCase();
+    .toUpperCase() || "TF";
+
+  async function handleSignOut() {
+    await signOut();
+    toast.success("Signed out");
+    navigate({ to: "/auth", replace: true });
+  }
+
+  if (authLoading) {
+    return (
+      <div
+        className="min-h-screen flex items-center justify-center bg-background text-muted-foreground"
+        role="status"
+      >
+        Opening your workspace…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="min-h-screen flex flex-col items-center justify-center bg-background px-4 text-center gap-6">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-semibold">Sign in to TaskFlow</h1>
+          <p className="text-sm text-muted-foreground">
+            Please sign in or create an account to open your dashboard.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Button asChild variant="outline">
+            <Link to="/auth">
+              <LogIn size={16} />
+              Sign in
+            </Link>
+          </Button>
+          <Button asChild variant="default">
+            <Link to="/signup">
+              <UserPlus size={16} />
+              Sign up
+            </Link>
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div className={`${collapsed ? "sidebar-collapsed" : ""} ${mobile ? "mobile-open" : ""}`}>
       {mobile && (
@@ -176,8 +233,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <div className="flex items-center gap-3 w-full">
                 <span className="avatar">{initials}</span>
                 <div className="sidebar-label min-w-0 flex-1">
-                  <p className="text-xs font-medium truncate">{app.preferences.name}</p>
-                  <p className="text-[10px] text-muted-foreground mt-1">Personal workspace</p>
+                  <p className="text-xs font-medium truncate">{displayName}</p>
+                  <p className="text-[10px] text-muted-foreground mt-1 truncate">
+                    {user?.email || "Personal workspace"}
+                  </p>
                 </div>
                 <Button
                   variant="ghost"
@@ -278,7 +337,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   sideOffset={12}
                 >
                   <div className="p-3">
-                    <p className="text-sm font-medium">{app.preferences.name}</p>
+                    <p className="text-sm font-medium">{displayName}</p>
                     <p className="text-xs text-muted-foreground mt-1">
                       {user ? user.email : app.preferences.role}
                     </p>
@@ -297,21 +356,31 @@ export function AppLayout({ children }: { children: ReactNode }) {
                       <Button
                         variant="ghost"
                         className="w-full justify-start text-destructive hover:text-destructive"
-                        onClick={() => signOut().then(() => navigate({ to: "/auth" }))}
+                        onClick={handleSignOut}
                       >
                         <LogOut />
                         Sign out
                       </Button>
                     </Dropdown.Item>
                   ) : (
-                    <Dropdown.Item asChild>
-                      <Button variant="ghost" asChild className="w-full justify-start">
-                        <Link to="/auth">
-                          <LogIn />
-                          Sign in
-                        </Link>
-                      </Button>
-                    </Dropdown.Item>
+                    <>
+                      <Dropdown.Item asChild>
+                        <Button variant="ghost" asChild className="w-full justify-start">
+                          <Link to="/auth">
+                            <LogIn />
+                            Sign in
+                          </Link>
+                        </Button>
+                      </Dropdown.Item>
+                      <Dropdown.Item asChild>
+                        <Button variant="ghost" asChild className="w-full justify-start">
+                          <Link to="/signup">
+                            <UserPlus />
+                            Sign up
+                          </Link>
+                        </Button>
+                      </Dropdown.Item>
+                    </>
                   )}
                   <Dropdown.Item asChild>
                     <Button
@@ -326,6 +395,34 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </Dropdown.Content>
               </Dropdown.Portal>
             </Dropdown.Root>
+            {/* Visible Sign In / Sign Up / Sign Out buttons on the front topbar */}
+            {user ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-destructive hover:text-destructive"
+                onClick={handleSignOut}
+              >
+                <LogOut size={15} />
+                <span>Sign out</span>
+              </Button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button asChild variant="outline" size="sm" className="gap-1.5">
+                  <Link to="/auth">
+                    <LogIn size={15} />
+                    <span>Sign in</span>
+                  </Link>
+                </Button>
+                <Button asChild variant="default" size="sm" className="gap-1.5">
+                  <Link to="/signup">
+                    <UserPlus size={15} />
+                    <span>Sign up</span>
+                  </Link>
+                </Button>
+              </div>
+            )}
+
           </div>
         </header>
         <main className="page-content">

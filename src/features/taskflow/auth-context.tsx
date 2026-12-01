@@ -1,19 +1,19 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { supabase } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 
 type AuthState = {
   session: Session | null;
   user: User | null;
   loading: boolean;
+  configured: boolean;
+  authError: string | null;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
-  signUp: (email: string, password: string, displayName: string) => Promise<{ error: string | null }>;
+  signUp: (
+    email: string,
+    password: string,
+    displayName: string,
+  ) => Promise<{ error: string | null; hasSession: boolean }>;
   signOut: () => Promise<void>;
 };
 
@@ -22,38 +22,92 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    if (!isSupabaseConfigured) {
+      setLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!mounted) return;
+        if (error) {
+          setAuthError(error.message);
+        }
+        setSession(data.session);
+        setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!mounted) return;
+        setAuthError(err instanceof Error ? err.message : "Failed to restore session");
+        setLoading(false);
+      });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      setAuthError(null);
       setLoading(false);
     });
 
-    // Listen for auth state changes
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => {
-      setSession(s);
-    });
-
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   async function signIn(email: string, password: string) {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return { error: error?.message ?? null };
+    if (!isSupabaseConfigured) {
+      return { error: "Supabase is not configured. Check your .env.local keys." };
+    }
+    setAuthError(null);
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      setAuthError(error.message);
+      return { error: error.message };
+    }
+    if (data.session) {
+      setSession(data.session);
+    }
+    return { error: null };
   }
 
   async function signUp(email: string, password: string, displayName: string) {
-    const { error } = await supabase.auth.signUp({
+    if (!isSupabaseConfigured) {
+      return {
+        error: "Supabase is not configured. Check your .env.local keys.",
+        hasSession: false,
+      };
+    }
+    setAuthError(null);
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { display_name: displayName } },
+      options: { data: { display_name: displayName.trim() } },
     });
-    return { error: error?.message ?? null };
+    if (error) {
+      setAuthError(error.message);
+      return { error: error.message, hasSession: false };
+    }
+    if (data.session) {
+      setSession(data.session);
+    }
+    return { error: null, hasSession: Boolean(data.session) };
   }
 
   async function signOut() {
-    await supabase.auth.signOut();
+    if (isSupabaseConfigured) {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        setAuthError(error.message);
+      }
+    }
+    setSession(null);
   }
 
   return (
@@ -62,6 +116,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         session,
         user: session?.user ?? null,
         loading,
+        configured: isSupabaseConfigured,
+        authError,
         signIn,
         signUp,
         signOut,

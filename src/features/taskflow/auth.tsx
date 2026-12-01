@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -7,7 +7,9 @@ import {
   Eye,
   EyeOff,
   LockKeyhole,
+  LogIn,
   Mail,
+  UserPlus,
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,7 @@ type AuthMode = "sign-in" | "sign-up";
 
 export function AuthPage({ mode }: { mode: AuthMode }) {
   const isSignUp = mode === "sign-up";
-  const { signIn, signUp } = useAuth();
+  const { user, loading: authLoading, signIn, signUp } = useAuth();
   const navigate = useNavigate();
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -29,6 +31,12 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      navigate({ to: "/" });
+    }
+  }, [authLoading, user, navigate]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,13 +60,15 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     }
     setLoading(true);
     if (isSignUp) {
-      const { error: err } = await signUp(email, password, displayName);
+      const { error: err, hasSession } = await signUp(email, password, displayName);
       setLoading(false);
       if (err) {
         setError(err);
+      } else if (hasSession) {
+        navigate({ to: "/" });
       } else {
         setSuccessMessage(
-          "Account created! Check your email to confirm your address, then sign in."
+          "Account created! Check your email to confirm your address, or disable 'Confirm email' in Supabase Auth settings to go straight to your dashboard.",
         );
       }
     } else {
@@ -136,11 +146,19 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
           </Link>
         </div>
         <div className="auth-card">
-          <div className="auth-switch">
-            {isSignUp ? "Already have an account?" : "New to TaskFlow?"}{" "}
-            <Link to={isSignUp ? "/auth" : "/signup"}>
-              {isSignUp ? "Sign in" : "Create account"}
-            </Link>
+          <div className="flex items-center gap-2 mb-8">
+            <Button asChild variant={!isSignUp ? "default" : "outline"} className="flex-1 gap-1.5">
+              <Link to="/auth">
+                <LogIn size={16} />
+                Sign in
+              </Link>
+            </Button>
+            <Button asChild variant={isSignUp ? "default" : "outline"} className="flex-1 gap-1.5">
+              <Link to="/signup">
+                <UserPlus size={16} />
+                Sign up
+              </Link>
+            </Button>
           </div>
           <div className="auth-heading">
             <p className="eyebrow">{isSignUp ? "Start your workspace" : "Welcome back"}</p>

@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Toaster } from "@/components/ui/sonner";
 import { useAuth } from "./auth-context";
+import { submitContactMessageToSupabase } from "./admin-sync";
 import {
   sanitizeAlphabetInput,
   validateAlphabetName,
@@ -621,6 +622,7 @@ function ContactContent({ embedded = false }: { embedded?: boolean }) {
   const [message, setMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState<ContactFieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<ContactField, boolean>>>({});
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const idPrefix = embedded ? "home-contact" : "contact";
 
@@ -675,7 +677,7 @@ function ContactContent({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const errors: ContactFieldErrors = {
       name: validateAlphabetName(name, "Full name"),
@@ -690,8 +692,14 @@ function ContactContent({ embedded = false }: { embedded?: boolean }) {
       return;
     }
 
-    setSubmitted(true);
-    toast.success("Thank you! Your message has been received.");
+    setSubmitting(true);
+    try {
+      await submitContactMessageToSupabase({ name, email, topic, message });
+      setSubmitted(true);
+      toast.success("Thank you! Your message has been received.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -899,9 +907,9 @@ function ContactContent({ embedded = false }: { embedded?: boolean }) {
                   )}
                 </div>
 
-                <Button type="submit" className="w-full sm:w-auto gap-2">
-                  Send message
-                  <ArrowRight size={16} />
+                <Button type="submit" className="w-full sm:w-auto gap-2" disabled={submitting}>
+                  {submitting ? "Sending…" : "Send message"}
+                  {!submitting && <ArrowRight size={16} />}
                 </Button>
               </form>
             )}

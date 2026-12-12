@@ -1,5 +1,10 @@
 import type { User } from "@supabase/supabase-js";
-import { getUserDisplayName, isSupabaseConfigured, supabase } from "@/lib/supabase";
+import {
+  getUserDisplayName,
+  isConfiguredAdminEmail,
+  isSupabaseConfigured,
+  supabase,
+} from "@/lib/supabase";
 import {
   defaultCategories,
   defaultPreferences,
@@ -13,7 +18,7 @@ import {
   type Task,
 } from "./model";
 
-type ProfileRow = {
+export type ProfileRow = {
   id: string;
   display_name: string;
   role: string;
@@ -27,9 +32,12 @@ type ProfileRow = {
   long_minutes: number;
   sessions: number;
   categories: string[];
+  is_admin?: boolean;
+  created_at?: string;
+  updated_at?: string;
 };
 
-type TaskRow = {
+export type TaskRow = {
   id: string;
   user_id: string;
   title: string;
@@ -46,7 +54,7 @@ type TaskRow = {
   completed_at: string;
 };
 
-type ActivityRow = {
+export type ActivityRow = {
   id: string;
   user_id: string;
   title: string;
@@ -60,6 +68,7 @@ export type SyncResult = {
 
 export type LoadWorkspaceResult = {
   data: AppData | null;
+  isAdmin: boolean;
   schemaMissing: boolean;
   permissionDenied: boolean;
   error: string | null;
@@ -174,8 +183,15 @@ function classifySupabaseError(error: { code?: string; message?: string }) {
 }
 
 export async function loadRemoteWorkspace(user: User): Promise<LoadWorkspaceResult> {
+  const emailAdmin = isConfiguredAdminEmail(user.email);
   if (!isSupabaseConfigured) {
-    return { data: null, schemaMissing: false, permissionDenied: false, error: null };
+    return {
+      data: null,
+      isAdmin: emailAdmin,
+      schemaMissing: false,
+      permissionDenied: false,
+      error: null,
+    };
   }
 
   const [profileRes, tasksRes, activityRes] = await Promise.all([
@@ -198,6 +214,7 @@ export async function loadRemoteWorkspace(user: User): Promise<LoadWorkspaceResu
     const { schemaMissing, permissionDenied } = classifySupabaseError(firstError);
     return {
       data: null,
+      isAdmin: emailAdmin,
       schemaMissing,
       permissionDenied,
       error: firstError.message,
@@ -231,6 +248,7 @@ export async function loadRemoteWorkspace(user: User): Promise<LoadWorkspaceResu
       const { schemaMissing, permissionDenied } = classifySupabaseError(seedError);
       return {
         data: { ...seed, preferences: seededPreferences },
+        isAdmin: emailAdmin,
         schemaMissing,
         permissionDenied,
         error: seedError.message,
@@ -239,13 +257,15 @@ export async function loadRemoteWorkspace(user: User): Promise<LoadWorkspaceResu
 
     return {
       data: { ...seed, preferences: seededPreferences },
+      isAdmin: emailAdmin,
       schemaMissing: false,
       permissionDenied: false,
       error: null,
     };
   }
 
-  const profile = fromProfileRow(profileRes.data as ProfileRow);
+  const rawProfile = profileRes.data as ProfileRow;
+  const profile = fromProfileRow(rawProfile);
   const tasks = ((tasksRes.data ?? []) as TaskRow[]).map(fromTaskRow);
   const activity = ((activityRes.data ?? []) as ActivityRow[]).map((a) => ({
     id: a.id,
@@ -266,6 +286,7 @@ export async function loadRemoteWorkspace(user: User): Promise<LoadWorkspaceResu
       preferences: profile.preferences,
       activity,
     },
+    isAdmin: Boolean(rawProfile.is_admin) || emailAdmin,
     schemaMissing: false,
     permissionDenied: false,
     error: null,

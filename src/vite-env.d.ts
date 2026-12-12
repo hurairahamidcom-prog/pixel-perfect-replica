@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_ANON_KEY?: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
   readonly VITE_DEFAULT_GEMINI_API_KEY?: string;
+  readonly VITE_ADMIN_EMAIL?: string;
 }
 
 interface ImportMeta {

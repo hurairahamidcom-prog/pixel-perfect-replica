@@ -6,6 +6,7 @@ const supabaseAnonKey = (
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
   ""
 ).trim();
+const adminEmail = (import.meta.env.VITE_ADMIN_EMAIL ?? "").trim().toLowerCase();
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
@@ -30,4 +31,9 @@ export const supabase = createClient(
 export function getUserDisplayName(user: User | null | undefined): string {
   const raw = user?.user_metadata?.["display_name"];
   return typeof raw === "string" ? raw.trim() : "";
+}
+
+export function isConfiguredAdminEmail(email: string | null | undefined): boolean {
+  if (!adminEmail || !email) return false;
+  return email.trim().toLowerCase() === adminEmail;
 }

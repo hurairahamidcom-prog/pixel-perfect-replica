@@ -6,6 +6,7 @@ const mockFrom = vi.fn();
 
 vi.mock("@/lib/supabase", () => ({
   isSupabaseConfigured: true,
+  isConfiguredAdminEmail: () => false,
   getUserDisplayName: (user: User | null | undefined) => {
     const raw = user?.user_metadata?.["display_name"];
     return typeof raw === "string" ? raw.trim() : "";

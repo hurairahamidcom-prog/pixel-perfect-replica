@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useAuth } from "./auth-context";
-import { getUserDisplayName } from "@/lib/supabase";
+import { getUserDisplayName, isConfiguredAdminEmail } from "@/lib/supabase";
 import {
   defaultCategories,
   defaultPreferences,
@@ -98,6 +98,7 @@ function useTaskFlowState() {
     activity: [],
   }));
   const [ready, setReady] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] =
     useState<BrowserNotificationStatus>("default");
@@ -120,15 +121,22 @@ function useTaskFlowState() {
     async function hydrate() {
       if (!user) {
         if (!active) return;
+        setIsAdmin(false);
         setData(loadLocalWorkspace());
         setReady(true);
         return;
       }
 
       try {
-        const { data: remote, schemaMissing, permissionDenied, error } =
-          await loadRemoteWorkspace(user);
+        const {
+          data: remote,
+          isAdmin: remoteAdmin,
+          schemaMissing,
+          permissionDenied,
+          error,
+        } = await loadRemoteWorkspace(user);
         if (!active) return;
+        setIsAdmin(remoteAdmin);
 
         if (remote) {
           setData(remote);
@@ -161,6 +169,7 @@ function useTaskFlowState() {
       } catch (err: unknown) {
         if (!active) return;
         const msg = err instanceof Error ? err.message : "Failed to load Supabase workspace";
+        setIsAdmin(isConfiguredAdminEmail(user.email));
         setSyncError(msg);
         toast.error(msg);
         setData(loadLocalWorkspace());
@@ -485,6 +494,7 @@ function useTaskFlowState() {
   return {
     ...data,
     ready,
+    isAdmin,
     syncError,
     notificationPermission,
     requestBrowserNotifications,

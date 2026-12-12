@@ -25,6 +25,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  ShieldCheck,
   UserPlus,
 } from "lucide-react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
@@ -64,8 +65,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, [authLoading, user, navigate]);
 
   const title =
-    [...navItems, { name: "Settings", to: "/settings" }].find((n) => n.to === path)?.name ||
-    "TaskFlow";
+    [
+      ...navItems,
+      { name: "Settings", to: "/settings" },
+      ...(app.isAdmin ? [{ name: "Admin Dashboard", to: "/admin" }] : []),
+    ].find((n) => n.to === path)?.name || "TaskFlow";
   const displayName = getUserDisplayName(user) || app.preferences.name;
   const initials = displayName
     .split(" ")
@@ -210,6 +214,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
           ))}
         </div>
         <div className="mt-auto pt-8">
+          {app.isAdmin && (
+            <Link to="/admin" className="nav-link" onClick={() => setMobile(false)}>
+              <ShieldCheck />
+              <span className="sidebar-label">Admin Dashboard</span>
+            </Link>
+          )}
           <Link to="/settings" className="nav-link" onClick={() => setMobile(false)}>
             <Settings2 />
             <span className="sidebar-label">Settings</span>
@@ -343,6 +353,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
                     </p>
                   </div>
                   <Dropdown.Separator className="border-t my-1" />
+                  {app.isAdmin && (
+                    <Dropdown.Item asChild>
+                      <Button variant="ghost" asChild className="w-full justify-start text-primary">
+                        <Link to="/admin">
+                          <ShieldCheck />
+                          Admin Dashboard
+                        </Link>
+                      </Button>
+                    </Dropdown.Item>
+                  )}
                   <Dropdown.Item asChild>
                     <Button variant="ghost" asChild className="w-full justify-start">
                       <Link to="/settings">

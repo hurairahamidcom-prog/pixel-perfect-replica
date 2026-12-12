@@ -78,7 +78,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   async function handleSignOut() {
     await signOut();
     toast.success("Signed out");
-    navigate({ to: "/auth", replace: true });
+    navigate({ to: "/", replace: true });
   }
 
   if (authLoading) {
@@ -447,11 +447,37 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </div>
       <TaskDialog />
       <FocusMode />
-      <Toaster theme={app.preferences.theme} position="bottom-right" richColors />
+      <Toaster theme={app.preferences.theme} position="bottom-left" richColors />
       <Dialog open={notifications} onOpenChange={setNotifications}>
         <DialogContent className="modal-content">
           <DialogTitle>Notifications</DialogTitle>
-          <DialogDescription>Your latest workspace activity.</DialogDescription>
+          <DialogDescription>
+            Scheduled task reminders and your latest workspace activity.
+          </DialogDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background/60 p-3 text-xs">
+            <span className="text-muted-foreground">
+              Browser alerts:{" "}
+              <strong className="text-foreground">
+                {app.notificationPermission === "granted"
+                  ? "Enabled"
+                  : app.notificationPermission === "denied"
+                    ? "Blocked in browser"
+                    : app.notificationPermission === "unsupported"
+                      ? "Not supported"
+                      : "Not enabled yet"}
+              </strong>
+            </span>
+            <div className="flex items-center gap-2">
+              {app.notificationPermission === "default" && (
+                <Button size="sm" variant="outline" onClick={() => void app.requestBrowserNotifications()}>
+                  Enable alerts
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={app.sendTestNotification}>
+                Test alert
+              </Button>
+            </div>
+          </div>
           {app.activity.length === 0 ? (
             <EmptyState title="You’re all caught up" text="New task activity will appear here." />
           ) : (
@@ -459,7 +485,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
               {app.activity.slice(0, 15).map((a) => (
                 <div key={a.id} className="border-b py-3">
                   <p className="text-sm">
-                    Task {a.action}: <span className="text-primary">{a.title}</span>
+                    {a.action === "reminder due" ? "Reminder due" : `Task ${a.action}`}:{" "}
+                    <span className="text-primary">{a.title}</span>
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
                     {new Date(a.at).toLocaleString()}

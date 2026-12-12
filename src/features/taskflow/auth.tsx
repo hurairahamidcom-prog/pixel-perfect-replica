@@ -16,8 +16,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "./auth-context";
+import {
+  validateAlphabetName,
+  validateConfirmPassword,
+  validateEmail,
+  validatePassword,
+} from "./validation";
 
 type AuthMode = "sign-in" | "sign-up";
+type AuthField = "displayName" | "email" | "password" | "confirmation";
+type AuthFieldErrors = Partial<Record<AuthField, string | undefined>>;
 
 export function AuthPage({ mode }: { mode: AuthMode }) {
   const isSignUp = mode === "sign-up";
@@ -28,7 +36,9 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
+  const [touched, setTouched] = useState<Partial<Record<AuthField, boolean>>>({});
+  const [serverError, setServerError] = useState("");
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
 
@@ -38,47 +48,121 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     }
   }, [authLoading, user, navigate]);
 
+  useEffect(() => {
+    setFieldErrors({});
+    setTouched({});
+    setServerError("");
+    setSuccessMessage("");
+  }, [mode]);
+
+  function validateField(
+    field: AuthField,
+    values = { displayName, email, password, confirmation },
+  ): string | undefined {
+    switch (field) {
+      case "displayName":
+        return isSignUp ? validateAlphabetName(values.displayName, "Display name") : undefined;
+      case "email":
+        return validateEmail(values.email);
+      case "password":
+        return validatePassword(values.password, isSignUp ? 8 : 6);
+      case "confirmation":
+        return isSignUp
+          ? validateConfirmPassword(values.password, values.confirmation)
+          : undefined;
+    }
+  }
+
+  function handleFieldBlur(field: AuthField) {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    setFieldErrors((prev) => ({ ...prev, [field]: validateField(field) }));
+  }
+
+  function handleFieldChange(field: AuthField, value: string) {
+    const nextValues = {
+      displayName,
+      email,
+      password,
+      confirmation,
+      [field]: value,
+    };
+    if (field === "displayName") setDisplayName(value);
+    if (field === "email") setEmail(value);
+    if (field === "password") setPassword(value);
+    if (field === "confirmation") setConfirmation(value);
+
+    // Immediately validate display name characters so non-alphabets flag right away
+    if (field === "displayName" && value.trim().length > 0) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        displayName: validateAlphabetName(value, "Display name"),
+      }));
+    } else if (touched[field]) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        [field]: validateField(field, nextValues),
+      }));
+    }
+
+    if (field === "password" && isSignUp && touched.confirmation) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        confirmation: validateConfirmPassword(value, nextValues.confirmation),
+      }));
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
+    setServerError("");
     setSuccessMessage("");
-    if (isSignUp && !displayName.trim()) {
-      setError("Enter your display name.");
+
+    const errors: AuthFieldErrors = {
+      email: validateEmail(email),
+      password: validatePassword(password, isSignUp ? 8 : 6),
+      ...(isSignUp
+        ? {
+          displayName: validateAlphabetName(displayName, "Display name"),
+          confirmation: validateConfirmPassword(password, confirmation),
+        }
+        : {}),
+    };
+
+    setTouched({
+      displayName: true,
+      email: true,
+      password: true,
+      confirmation: true,
+    });
+    setFieldErrors(errors);
+
+    if (Object.values(errors).some(Boolean)) {
       return;
     }
-    if (!email.trim() || !email.includes("@")) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    if (password.length < 8) {
-      setError("Your password must contain at least 8 characters.");
-      return;
-    }
-    if (isSignUp && password !== confirmation) {
-      setError("The passwords do not match.");
-      return;
-    }
+
     setLoading(true);
-    if (isSignUp) {
-      const { error: err, hasSession } = await signUp(email, password, displayName);
-      setLoading(false);
-      if (err) {
-        setError(err);
-      } else if (hasSession) {
-        navigate({ to: "/" });
+    try {
+      if (isSignUp) {
+        const { error: err, hasSession } = await signUp(email.trim(), password, displayName.trim());
+        if (err) {
+          setServerError(err);
+        } else if (hasSession) {
+          navigate({ to: "/" });
+        } else {
+          setSuccessMessage(
+            "Account created! Check your email to confirm your address, or disable 'Confirm email' in Supabase Auth settings to go straight to your dashboard.",
+          );
+        }
       } else {
-        setSuccessMessage(
-          "Account created! Check your email to confirm your address, or disable 'Confirm email' in Supabase Auth settings to go straight to your dashboard.",
-        );
+        const { error: err } = await signIn(email.trim(), password);
+        if (err) {
+          setServerError(err);
+        } else {
+          navigate({ to: "/" });
+        }
       }
-    } else {
-      const { error: err } = await signIn(email, password);
+    } finally {
       setLoading(false);
-      if (err) {
-        setError(err);
-      } else {
-        navigate({ to: "/" });
-      }
     }
   }
 
@@ -180,11 +264,18 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                     id="sign-up-name"
                     type="text"
                     autoComplete="name"
-                    placeholder="How should we call you?"
+                    placeholder="Alphabets only (e.g. Alex Morgan)"
+                    aria-invalid={Boolean(fieldErrors.displayName)}
                     value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
+                    onChange={(event) => handleFieldChange("displayName", event.target.value)}
+                    onBlur={() => handleFieldBlur("displayName")}
                   />
                 </div>
+                {fieldErrors.displayName && (
+                  <p className="auth-error mt-1" role="alert">
+                    {fieldErrors.displayName}
+                  </p>
+                )}
               </div>
             )}
             <div className="auth-field">
@@ -196,10 +287,17 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                   type="email"
                   autoComplete="email"
                   placeholder="you@example.com"
+                  aria-invalid={Boolean(fieldErrors.email)}
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => handleFieldChange("email", event.target.value)}
+                  onBlur={() => handleFieldBlur("email")}
                 />
               </div>
+              {fieldErrors.email && (
+                <p className="auth-error mt-1" role="alert">
+                  {fieldErrors.email}
+                </p>
+              )}
             </div>
             <div className="auth-field">
               <Label htmlFor={`${mode}-password`}>Password</Label>
@@ -210,8 +308,10 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                   type={showPassword ? "text" : "password"}
                   autoComplete={isSignUp ? "new-password" : "current-password"}
                   placeholder={isSignUp ? "At least 8 characters" : "Enter your password"}
+                  aria-invalid={Boolean(fieldErrors.password)}
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => handleFieldChange("password", event.target.value)}
+                  onBlur={() => handleFieldBlur("password")}
                 />
                 <Button
                   type="button"
@@ -224,6 +324,11 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                   {showPassword ? <EyeOff /> : <Eye />}
                 </Button>
               </div>
+              {fieldErrors.password && (
+                <p className="auth-error mt-1" role="alert">
+                  {fieldErrors.password}
+                </p>
+              )}
             </div>
             {isSignUp && (
               <div className="auth-field">
@@ -235,21 +340,34 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                     type={showPassword ? "text" : "password"}
                     autoComplete="new-password"
                     placeholder="Enter your password again"
+                    aria-invalid={Boolean(fieldErrors.confirmation)}
                     value={confirmation}
-                    onChange={(event) => setConfirmation(event.target.value)}
+                    onChange={(event) => handleFieldChange("confirmation", event.target.value)}
+                    onBlur={() => handleFieldBlur("confirmation")}
                   />
                 </div>
+                {fieldErrors.confirmation && (
+                  <p className="auth-error mt-1" role="alert">
+                    {fieldErrors.confirmation}
+                  </p>
+                )}
               </div>
             )}
-            {error && (
-              <p className="auth-error" role="alert">
-                {error}
-              </p>
+            {serverError && (
+              <div
+                className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+                role="alert"
+              >
+                {serverError}
+              </div>
             )}
             {successMessage && (
-              <p className="auth-notice" role="status">
+              <div
+                className="rounded-md border border-primary/40 bg-accent px-3 py-2.5 text-xs text-primary"
+                role="status"
+              >
                 {successMessage}
-              </p>
+              </div>
             )}
             <Button type="submit" className="auth-submit" disabled={loading}>
               {loading ? "Please wait…" : isSignUp ? "Create account" : "Sign in"}

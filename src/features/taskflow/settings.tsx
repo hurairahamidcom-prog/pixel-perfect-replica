@@ -5,72 +5,102 @@ import { Button } from "@/components/ui/button";
 import { useTaskFlow } from "./store";
 import { priorities, defaultCategories, type Priority } from "./model";
 import { ConfirmDialog } from "./task-ui";
+import {
+  validateAlphabetName,
+  validateCategoryName,
+  validateDailyGoal,
+  validateRole,
+} from "./validation";
 function CategoryRow({ name }: { name: string }) {
   const app = useTaskFlow();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(name);
+  const [renameError, setRenameError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const custom = !defaultCategories.includes(name);
   return (
-    <div className="flex items-center gap-2 py-3 border-b last:border-0">
-      {editing ? (
-        <input
-          aria-label={`Rename ${name}`}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          className="py-2"
-        />
-      ) : (
-        <span className="text-xs flex-1">
-          {name}
-          {!custom && <span className="text-muted-foreground text-[10px] ml-2">Default</span>}
-        </span>
-      )}
-      {custom && (
-        <>
-          {editing ? (
-            <>
+    <div className="py-3 border-b last:border-0">
+      <div className="flex items-center gap-2">
+        {editing ? (
+          <input
+            aria-label={`Rename ${name}`}
+            aria-invalid={Boolean(renameError)}
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setRenameError(validateCategoryName(e.target.value, app.categories, name) ?? "");
+            }}
+            className="py-2"
+          />
+        ) : (
+          <span className="text-xs flex-1">
+            {name}
+            {!custom && <span className="text-muted-foreground text-[10px] ml-2">Default</span>}
+          </span>
+        )}
+        {custom && (
+          <>
+            {editing ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Save category"
+                  onClick={() => {
+                    const err = validateCategoryName(value, app.categories, name);
+                    if (err) {
+                      setRenameError(err);
+                      return;
+                    }
+                    if (app.renameCategory(name, value)) {
+                      setRenameError("");
+                      setEditing(false);
+                    }
+                  }}
+                >
+                  <Save />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Cancel category edit"
+                  onClick={() => {
+                    setRenameError("");
+                    setEditing(false);
+                  }}
+                >
+                  <X />
+                </Button>
+              </>
+            ) : (
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Save category"
+                aria-label={`Rename ${name}`}
                 onClick={() => {
-                  if (app.renameCategory(name, value)) setEditing(false);
+                  setValue(name);
+                  setRenameError("");
+                  setEditing(true);
                 }}
               >
-                <Save />
+                <Pencil size={13} />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Cancel category edit"
-                onClick={() => setEditing(false)}
-              >
-                <X />
-              </Button>
-            </>
-          ) : (
+            )}
             <Button
               variant="ghost"
               size="icon"
-              aria-label={`Rename ${name}`}
-              onClick={() => {
-                setValue(name);
-                setEditing(true);
-              }}
+              aria-label={`Delete category ${name}`}
+              onClick={() => setDeleting(true)}
             >
-              <Pencil size={13} />
+              <Trash2 size={13} />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`Delete category ${name}`}
-            onClick={() => setDeleting(true)}
-          >
-            <Trash2 size={13} />
-          </Button>
-        </>
+          </>
+        )}
+      </div>
+      {editing && renameError && (
+        <p className="text-xs text-destructive mt-1" role="alert">
+          {renameError}
+        </p>
       )}
       <ConfirmDialog
         open={deleting}
@@ -86,7 +116,14 @@ export function SettingsPage() {
   const app = useTaskFlow();
   const [name, setName] = useState(app.preferences.name);
   const [role, setRole] = useState(app.preferences.role);
+  const [profileErrors, setProfileErrors] = useState<{
+    name?: string | undefined;
+    role?: string | undefined;
+  }>({});
+  const [goalInput, setGoalInput] = useState(String(app.preferences.dailyGoal));
+  const [goalError, setGoalError] = useState("");
   const [category, setCategory] = useState("");
+  const [categoryError, setCategoryError] = useState("");
   const [clear, setClear] = useState(false);
   return (
     <>
@@ -104,13 +141,16 @@ export function SettingsPage() {
               <h2>Your profile</h2>
             </div>
             <form
+              noValidate
               className="p-[22px] space-y-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!name.trim()) {
-                  toast.error("Display name is required");
-                  return;
-                }
+                const errors = {
+                  name: validateAlphabetName(name, "Display name"),
+                  role: validateRole(role),
+                };
+                setProfileErrors(errors);
+                if (errors.name || errors.role) return;
                 app.updatePreferences({ name: name.trim(), role: role.trim() });
                 toast.success("Profile saved");
               }}
@@ -119,20 +159,44 @@ export function SettingsPage() {
                 <label htmlFor="display-name">Display name</label>
                 <input
                   id="display-name"
+                  aria-invalid={Boolean(profileErrors.name)}
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setProfileErrors((prev) => ({
+                      ...prev,
+                      name: validateAlphabetName(e.target.value, "Display name"),
+                    }));
+                  }}
                   required
                   maxLength={60}
                 />
+                {profileErrors.name && (
+                  <p className="text-xs text-destructive mt-1" role="alert">
+                    {profileErrors.name}
+                  </p>
+                )}
               </div>
               <div className="field">
                 <label htmlFor="profile-role">Role</label>
                 <input
                   id="profile-role"
+                  aria-invalid={Boolean(profileErrors.role)}
                   value={role}
-                  onChange={(e) => setRole(e.target.value)}
+                  onChange={(e) => {
+                    setRole(e.target.value);
+                    setProfileErrors((prev) => ({
+                      ...prev,
+                      role: validateRole(e.target.value),
+                    }));
+                  }}
                   maxLength={100}
                 />
+                {profileErrors.role && (
+                  <p className="text-xs text-destructive mt-1" role="alert">
+                    {profileErrors.role}
+                  </p>
+                )}
               </div>
               <Button type="submit">
                 <Save />
@@ -207,29 +271,57 @@ export function SettingsPage() {
               <div className="setting-row">
                 <div>
                   <h3>Task notifications</h3>
-                  <p>Celebrate updates with a notification.</p>
+                  <p>Get alerts at scheduled task times and updates.</p>
                 </div>
-                <input
-                  type="checkbox"
-                  aria-label="Task notifications"
-                  checked={app.preferences.notifications}
-                  onChange={(e) => app.updatePreferences({ notifications: e.target.checked })}
-                />
+                <div className="flex items-center gap-3">
+                  {app.notificationPermission === "default" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void app.requestBrowserNotifications()}
+                    >
+                      Enable browser alerts
+                    </Button>
+                  )}
+                  <input
+                    type="checkbox"
+                    aria-label="Task notifications"
+                    checked={app.preferences.notifications}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      app.updatePreferences({ notifications: checked });
+                      if (checked && app.notificationPermission === "default") {
+                        void app.requestBrowserNotifications();
+                      }
+                    }}
+                  />
+                </div>
               </div>
               <div className="setting-row">
                 <div>
                   <h3>Daily completion goal</h3>
                   <p>Your target number of daily wins.</p>
+                  {goalError && (
+                    <p className="text-xs text-destructive mt-1" role="alert">
+                      {goalError}
+                    </p>
+                  )}
                 </div>
                 <input
                   type="number"
                   aria-label="Daily completion goal"
+                  aria-invalid={Boolean(goalError)}
                   min={1}
                   max={100}
-                  value={app.preferences.dailyGoal}
+                  value={goalInput}
                   onChange={(e) => {
-                    const n = Number(e.target.value);
-                    if (n > 0 && n <= 100) app.updatePreferences({ dailyGoal: n });
+                    const raw = e.target.value;
+                    setGoalInput(raw);
+                    const n = Number(raw);
+                    const err = validateDailyGoal(n);
+                    setGoalError(err ?? "");
+                    if (!err) app.updatePreferences({ dailyGoal: n });
                   }}
                 />
               </div>
@@ -262,22 +354,44 @@ export function SettingsPage() {
                 <CategoryRow key={c} name={c} />
               ))}
               <form
-                className="flex gap-2 mt-5"
+                noValidate
+                className="mt-5 space-y-1.5"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (app.addCategory(category)) setCategory("");
+                  const err = validateCategoryName(category, app.categories);
+                  if (err) {
+                    setCategoryError(err);
+                    return;
+                  }
+                  if (app.addCategory(category)) {
+                    setCategory("");
+                    setCategoryError("");
+                  }
                 }}
               >
-                <input
-                  aria-label="New category name"
-                  placeholder="New category…"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  maxLength={40}
-                />
-                <Button type="submit" size="icon" aria-label="Create category">
-                  <Plus />
-                </Button>
+                <div className="flex gap-2">
+                  <input
+                    aria-label="New category name"
+                    aria-invalid={Boolean(categoryError)}
+                    placeholder="New category…"
+                    value={category}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      if (categoryError) {
+                        setCategoryError(validateCategoryName(e.target.value, app.categories) ?? "");
+                      }
+                    }}
+                    maxLength={40}
+                  />
+                  <Button type="submit" size="icon" aria-label="Create category">
+                    <Plus />
+                  </Button>
+                </div>
+                {categoryError && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {categoryError}
+                  </p>
+                )}
               </form>
             </div>
           </section>

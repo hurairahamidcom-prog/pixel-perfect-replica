@@ -1,14 +1,17 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useAuth } from "./auth-context";
 import { getUserDisplayName } from "@/lib/supabase";
 import {
   defaultCategories,
   defaultPreferences,
+  findDueTasksForNotification,
   makeSeed,
   nextRecurringDate,
+  NOTIFIED_STORAGE_KEY,
   parseStored,
   STORAGE_KEY,
+  taskNotificationKey,
   type Activity,
   type AppData,
   type Preferences,
@@ -55,6 +58,36 @@ function reportSyncError(action: string, promise: Promise<SyncResult>) {
     });
 }
 
+export type BrowserNotificationStatus = NotificationPermission | "unsupported";
+
+function loadNotifiedKeys(): Set<string> {
+  try {
+    const raw = localStorage.getItem(NOTIFIED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((item): item is string => typeof item === "string").slice(-200))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveNotifiedKeys(keys: Set<string>) {
+  try {
+    localStorage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify([...keys].slice(-200)));
+  } catch {
+    // Ignore storage quota errors for notification dedupe keys.
+  }
+}
+
+function dispatchBrowserNotification(title: string, body: string) {
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (window.Notification.permission === "granted") {
+    new window.Notification(title, { body });
+  }
+}
+
 function useTaskFlowState() {
   const { user, loading: authLoading } = useAuth();
   const [data, setData] = useState<AppData>(() => ({
@@ -66,6 +99,9 @@ function useTaskFlowState() {
   }));
   const [ready, setReady] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [notificationPermission, setNotificationPermission] =
+    useState<BrowserNotificationStatus>("default");
+  const notifiedKeysRef = useRef<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
@@ -150,6 +186,84 @@ function useTaskFlowState() {
       }
     }
   }, [data, ready, user]);
+
+  useEffect(() => {
+    notifiedKeysRef.current = loadNotifiedKeys();
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setNotificationPermission("unsupported");
+    } else {
+      setNotificationPermission(window.Notification.permission);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !data.preferences.notifications) return;
+
+    function checkScheduledReminders() {
+      const dueTasks = findDueTasksForNotification(data.tasks, new Date(), notifiedKeysRef.current);
+      if (dueTasks.length === 0) return;
+
+      const at = new Date().toISOString();
+      const newItems: Activity[] = [];
+
+      for (const task of dueTasks) {
+        notifiedKeysRef.current.add(taskNotificationKey(task));
+        const body = `${task.category} · Scheduled for ${task.dueTime}`;
+        toast.info(`Reminder: ${task.title}`, { description: body });
+        dispatchBrowserNotification(`TaskFlow Reminder: ${task.title}`, body);
+        const item: Activity = {
+          id: crypto.randomUUID(),
+          title: task.title,
+          action: "reminder due",
+          at,
+        };
+        newItems.push(item);
+        if (user) {
+          reportSyncError("save reminder activity", syncActivityInsert(user.id, item));
+        }
+      }
+
+      saveNotifiedKeys(notifiedKeysRef.current);
+      setData((d) => ({
+        ...d,
+        activity: [...newItems, ...d.activity].slice(0, 100),
+      }));
+    }
+
+    checkScheduledReminders();
+    const id = window.setInterval(checkScheduledReminders, 10_000);
+    return () => window.clearInterval(id);
+  }, [ready, data.tasks, data.preferences.notifications, user]);
+
+  async function requestBrowserNotifications() {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setNotificationPermission("unsupported");
+      toast.error("Browser notifications are not supported in this browser.");
+      return "unsupported" as const;
+    }
+    const perm = await window.Notification.requestPermission();
+    setNotificationPermission(perm);
+    if (perm === "granted") {
+      toast.success("Browser notifications enabled");
+      dispatchBrowserNotification(
+        "TaskFlow Notifications Enabled",
+        "You will receive alerts when scheduled task times arrive.",
+      );
+    } else if (perm === "denied") {
+      toast.error("Browser notifications were blocked in browser settings.");
+    }
+    return perm;
+  }
+
+  function sendTestNotification() {
+    toast.info("TaskFlow Reminder", {
+      description: "Scheduled time notifications are active for your tasks.",
+    });
+    dispatchBrowserNotification(
+      "TaskFlow Reminder",
+      "Scheduled time notifications are active for your tasks.",
+    );
+  }
 
   useEffect(() => {
     if (!running) return;
@@ -372,6 +486,9 @@ function useTaskFlowState() {
     ...data,
     ready,
     syncError,
+    notificationPermission,
+    requestBrowserNotifications,
+    sendTestNotification,
     search,
     setSearch,
     formOpen,

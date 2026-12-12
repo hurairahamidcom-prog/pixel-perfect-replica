@@ -15,12 +15,12 @@ import {
   isOverdue,
   priorities,
   safeDate,
-  validateTask,
   type Priority,
   type Recurrence,
   type Task,
 } from "./model";
 import { useTaskFlow } from "./store";
+import { validateTaskFields, type TaskFieldErrors } from "./validation";
 export function PriorityBadge({ priority }: { priority: Priority }) {
   return <span className={`priority priority-${priority.toLowerCase()}`}>{priority}</span>;
 }
@@ -213,24 +213,45 @@ function TaskForm() {
         },
   );
   const [subtask, setSubtask] = useState("");
+  const [subtaskError, setSubtaskError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<TaskFieldErrors>({});
+  const [submitted, setSubmitted] = useState(false);
+
   function update<K extends keyof Task>(key: K, value: Task[K]) {
-    setTask((t) => ({ ...t, [key]: value }));
+    setTask((prev) => {
+      const next = { ...prev, [key]: value };
+      if (submitted) {
+        setFieldErrors(validateTaskFields(next));
+      }
+      return next;
+    });
   }
   function addSubtask() {
-    if (!subtask.trim()) return;
+    const clean = subtask.trim();
+    if (!clean) {
+      setSubtaskError("Enter a subtask title before adding.");
+      return;
+    }
+    if (clean.length > 120) {
+      setSubtaskError("Subtask title must be 120 characters or fewer.");
+      return;
+    }
+    setSubtaskError("");
     update("subtasks", [
       ...task.subtasks,
-      { id: crypto.randomUUID(), title: subtask.trim(), done: false },
+      { id: crypto.randomUUID(), title: clean, done: false },
     ]);
     setSubtask("");
   }
   return (
     <form
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        const error = validateTask(task);
-        if (error) {
-          toast.error(error);
+        setSubmitted(true);
+        const errors = validateTaskFields(task);
+        setFieldErrors(errors);
+        if (Object.keys(errors).length > 0) {
           return;
         }
         app.saveTask({
@@ -249,11 +270,17 @@ function TaskForm() {
         <input
           id="task-title"
           placeholder="What needs to get done?"
+          aria-invalid={Boolean(fieldErrors.title)}
           value={task.title}
           onChange={(e) => update("title", e.target.value)}
           autoFocus
           maxLength={200}
         />
+        {fieldErrors.title && (
+          <p className="text-xs text-destructive mt-1" role="alert">
+            {fieldErrors.title}
+          </p>
+        )}
       </div>
       <div className="field form-span">
         <label htmlFor="task-description">Description</label>
@@ -261,9 +288,15 @@ function TaskForm() {
           id="task-description"
           rows={3}
           placeholder="Add a little more detail…"
+          aria-invalid={Boolean(fieldErrors.description)}
           value={task.description}
           onChange={(e) => update("description", e.target.value)}
         />
+        {fieldErrors.description && (
+          <p className="text-xs text-destructive mt-1" role="alert">
+            {fieldErrors.description}
+          </p>
+        )}
       </div>
       <div className="field">
         <label htmlFor="task-category">Category</label>
@@ -303,18 +336,30 @@ function TaskForm() {
         <input
           id="task-due"
           type="date"
+          aria-invalid={Boolean(fieldErrors.dueDate)}
           value={task.dueDate}
           onChange={(e) => update("dueDate", e.target.value)}
         />
+        {fieldErrors.dueDate && (
+          <p className="text-xs text-destructive mt-1" role="alert">
+            {fieldErrors.dueDate}
+          </p>
+        )}
       </div>
       <div className="field">
         <label htmlFor="task-time">Due time</label>
         <input
           id="task-time"
           type="time"
+          aria-invalid={Boolean(fieldErrors.dueTime)}
           value={task.dueTime}
           onChange={(e) => update("dueTime", e.target.value)}
         />
+        {fieldErrors.dueTime && (
+          <p className="text-xs text-destructive mt-1" role="alert">
+            {fieldErrors.dueTime}
+          </p>
+        )}
       </div>
       <div className="field">
         <label htmlFor="task-status">Status</label>
@@ -377,8 +422,12 @@ function TaskForm() {
           <input
             id="subtask"
             placeholder="Add a subtask"
+            aria-invalid={Boolean(subtaskError)}
             value={subtask}
-            onChange={(e) => setSubtask(e.target.value)}
+            onChange={(e) => {
+              setSubtask(e.target.value);
+              if (subtaskError) setSubtaskError("");
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -396,6 +445,11 @@ function TaskForm() {
             <Plus />
           </Button>
         </div>
+        {subtaskError && (
+          <p className="text-xs text-destructive mt-1" role="alert">
+            {subtaskError}
+          </p>
+        )}
       </div>
       <div className="form-span flex justify-end gap-2 border-t pt-4 mt-2">
         <Button type="button" variant="outline" onClick={() => app.setFormOpen(false)}>

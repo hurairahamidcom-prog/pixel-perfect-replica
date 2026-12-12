@@ -60,6 +60,28 @@ export const defaultPreferences: Preferences = {
   role: "Product designer",
 };
 export const STORAGE_KEY = "taskflow-data-v1";
+export const NOTIFIED_STORAGE_KEY = "taskflow-notified-v1";
+export function taskNotificationKey(task: Pick<Task, "id" | "dueDate" | "dueTime">) {
+  return `${task.id}|${task.dueDate}|${task.dueTime}`;
+}
+export function findDueTasksForNotification(
+  tasks: Task[],
+  now = new Date(),
+  notifiedKeys: ReadonlySet<string> = new Set(),
+  windowMinutes = 5,
+): Task[] {
+  const nowMs = now.getTime();
+  const maxDelayMs = windowMinutes * 60_000;
+  return tasks.filter((task) => {
+    if (task.status !== "Active" || !task.dueDate || !task.dueTime) return false;
+    const key = taskNotificationKey(task);
+    if (notifiedKeys.has(key)) return false;
+    const scheduled = parseISO(`${task.dueDate}T${task.dueTime}`);
+    if (!isValid(scheduled)) return false;
+    const diffMs = nowMs - scheduled.getTime();
+    return diffMs >= 0 && diffMs <= maxDelayMs;
+  });
+}
 export function dateKey(date: Date = new Date()) {
   return format(date, "yyyy-MM-dd");
 }

@@ -15,6 +15,8 @@ import appCss from "../styles.css?url";
 import { TaskFlowProvider } from "@/features/taskflow/store";
 import { AuthProvider } from "@/features/taskflow/auth-context";
 import { AppLayout } from "@/features/taskflow/layout";
+import { PublicLayout } from "@/features/taskflow/public-pages";
+import { ChatAssistant } from "@/features/taskflow/chatbot";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -136,20 +138,28 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const isAccountPage = pathname === "/auth" || pathname === "/signup";
+  const isStandalonePage =
+    pathname === "/" || pathname === "/auth" || pathname === "/signup";
+  const isPublicInfoPage =
+    pathname === "/about" || pathname === "/contact" || pathname === "/privacy";
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <AuthProvider>
         <TaskFlowProvider>
-          {isAccountPage ? (
+          {isStandalonePage ? (
             <Outlet />
+          ) : isPublicInfoPage ? (
+            <PublicLayout>
+              <Outlet />
+            </PublicLayout>
           ) : (
             <AppLayout>
               <Outlet />
             </AppLayout>
           )}
+          <ChatAssistant />
         </TaskFlowProvider>
       </AuthProvider>
     </QueryClientProvider>

@@ -19,6 +19,18 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+function formatAuthError(err: { message?: string; name?: string } | null | undefined, fallback: string): string {
+  const msg = err?.message?.trim() ?? "";
+  if (
+    !msg ||
+    msg.toLowerCase().includes("failed to fetch") ||
+    err?.name === "AuthRetryableFetchError"
+  ) {
+    return "Cannot connect to Supabase Auth server (network timeout or blocked). Please check your internet/DNS (try 1.1.1.1 or VPN) and confirm your Supabase project is active.";
+  }
+  return msg || fallback;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,15 +78,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error: "Supabase is not configured. Check your .env.local keys." };
     }
     setAuthError(null);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      setAuthError(error.message);
-      return { error: error.message };
-    }
-    if (data.session) {
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        const message = formatAuthError(error, "Sign in failed. Please try again.");
+        setAuthError(message);
+        return { error: message };
+      }
+      if (!data.session) {
+        const message =
+          "Sign in did not return an active session. Please confirm your email address first.";
+        setAuthError(message);
+        return { error: message };
+      }
       setSession(data.session);
+      return { error: null };
+    } catch (err: unknown) {
+      const message = formatAuthError(
+        err instanceof Error ? { message: err.message, name: err.name } : null,
+        "Sign in failed. Please try again.",
+      );
+      setAuthError(message);
+      return { error: message };
     }
-    return { error: null };
   }
 
   async function signUp(email: string, password: string, displayName: string) {
@@ -85,19 +111,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
     }
     setAuthError(null);
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { display_name: displayName.trim() } },
-    });
-    if (error) {
-      setAuthError(error.message);
-      return { error: error.message, hasSession: false };
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { display_name: displayName.trim() } },
+      });
+      if (error) {
+        const message = formatAuthError(error, "Sign up failed. Please try again.");
+        setAuthError(message);
+        return { error: message, hasSession: false };
+      }
+      if (!data.user) {
+        const message = "Account could not be created. Please try again.";
+        setAuthError(message);
+        return { error: message, hasSession: false };
+      }
+      if (data.session) {
+        setSession(data.session);
+      }
+      return { error: null, hasSession: Boolean(data.session) };
+    } catch (err: unknown) {
+      const message = formatAuthError(
+        err instanceof Error ? { message: err.message, name: err.name } : null,
+        "Sign up failed. Please try again.",
+      );
+      setAuthError(message);
+      return { error: message, hasSession: false };
     }
-    if (data.session) {
-      setSession(data.session);
-    }
-    return { error: null, hasSession: Boolean(data.session) };
   }
 
   async function signOut() {
